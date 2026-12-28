@@ -1,0 +1,138 @@
+{
+  "format": "nettopo",
+  "version": 1,
+  "name": "Bus",
+  "nodes": [
+    {
+      "id": "t-title",
+      "type": "text",
+      "position": {
+        "x": 80,
+        "y": 24
+      },
+      "data": {
+        "kind": "text",
+        "text": "Bus Topology",
+        "width": 200
+      }
+    },
+    {
+      "id": "a-backbone",
+      "type": "area",
+      "position": {
+        "x": 80,
+        "y": 112
+      },
+      "data": {
+        "kind": "area",
+        "title": "Backbone",
+        "width": 1056,
+        "height": 224
+      }
+    },
+    {
+      "id": "pc-1",
+      "type": "device",
+      "position": {
+        "x": 128,
+        "y": 160
+      },
+      "data": {
+        "kind": "device",
+        "deviceType": "pc",
+        "name": "PC 1",
+        "ip": "192.168.1.11",
+        "notes": ""
+      }
+    },
+    {
+      "id": "pc-2",
+      "type": "device",
+      "position": {
+        "x": 400,
+        "y": 160
+      },
+      "data": {
+        "kind": "device",
+        "deviceType": "pc",
+        "name": "PC 2",
+        "ip": "192.168.1.12",
+        "notes": ""
+      }
+    },
+    {
+      "id": "pc-3",
+      "type": "device",
+      "position": {
+        "x": 672,
+        "y": 160
+      },
+      "data": {
+        "kind": "device",
+        "deviceType": "pc",
+        "name": "PC 3",
+        "ip": "192.168.1.13",
+        "notes": ""
+      }
+    },
+    {
+      "id": "pc-4",
+      "type": "device",
+      "position": {
+        "x": 944,
+        "y": 160
+      },
+      "data": {
+        "kind": "device",
+        "deviceType": "pc",
+        "name": "PC 4",
+        "ip": "192.168.1.14",
+        "notes": ""
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-1",
+      "source": "pc-1",
+      "target": "pc-2",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "type": "cable",
+      "data": {
+        "cableType": "utp-straight",
+        "label": "Backbone",
+        "sourcePort": "Eth0",
+        "targetPort": "Eth0"
+      }
+    },
+    {
+      "id": "e-2",
+      "source": "pc-2",
+      "target": "pc-3",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "type": "cable",
+      "data": {
+        "cableType": "utp-straight",
+        "label": "Backbone",
+        "sourcePort": "Eth1",
+        "targetPort": "Eth0"
+      }
+    },
+    {
+      "id": "e-3",
+      "source": "pc-3",
+      "target": "pc-4",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "type": "cable",
+      "data": {
+        "cableType": "utp-straight",
+        "label": "Backbone",
+        "sourcePort": "Eth1",
+        "targetPort": "Eth0"
+      }
+    }
+  ]
+}

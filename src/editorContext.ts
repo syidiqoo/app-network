@@ -1,0 +1,18 @@
+import { createContext } from 'react';
+import type { XYPosition } from '@xyflow/react';
+import type { CornerStyle } from './types';
+
+export type EditorInlineApi = {
+  beginFieldEdit: () => void;
+  endFieldEdit: () => void;
+  setText: (id: string, text: string) => void;
+  setAreaSize: (id: string, width: number, height: number) => void;
+  selectNode: (id: string) => void;
+  setCableWaypoints: (id: string, waypoints: XYPosition[]) => void;
+  snapCablePoint: (point: XYPosition) => XYPosition;
+  setCableCorners: (id: string, corners: CornerStyle) => void;
+  clearCableWaypoints: (id: string) => void;
+  turnCable: (id: string) => void;
+};
+
+export const EditorInlineContext = createContext<EditorInlineApi | null>(null);

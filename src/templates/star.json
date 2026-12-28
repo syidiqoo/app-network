@@ -1,0 +1,167 @@
+{
+  "format": "nettopo",
+  "version": 1,
+  "name": "Star",
+  "nodes": [
+    {
+      "id": "t-title",
+      "type": "text",
+      "position": {
+        "x": 64,
+        "y": 16
+      },
+      "data": {
+        "kind": "text",
+        "text": "Star Topology",
+        "width": 220
+      }
+    },
+    {
+      "id": "a-lan",
+      "type": "area",
+      "position": {
+        "x": 64,
+        "y": 64
+      },
+      "data": {
+        "kind": "area",
+        "title": "LAN",
+        "width": 832,
+        "height": 560
+      }
+    },
+    {
+      "id": "sw-core",
+      "type": "device",
+      "position": {
+        "x": 384,
+        "y": 288
+      },
+      "data": {
+        "kind": "device",
+        "deviceType": "switch",
+        "name": "Switch",
+        "ip": "192.168.1.1",
+        "notes": ""
+      }
+    },
+    {
+      "id": "pc-1",
+      "type": "device",
+      "position": {
+        "x": 128,
+        "y": 96
+      },
+      "data": {
+        "kind": "device",
+        "deviceType": "pc",
+        "name": "PC 1",
+        "ip": "192.168.1.11",
+        "notes": ""
+      }
+    },
+    {
+      "id": "pc-2",
+      "type": "device",
+      "position": {
+        "x": 640,
+        "y": 96
+      },
+      "data": {
+        "kind": "device",
+        "deviceType": "pc",
+        "name": "PC 2",
+        "ip": "192.168.1.12",
+        "notes": ""
+      }
+    },
+    {
+      "id": "pc-3",
+      "type": "device",
+      "position": {
+        "x": 128,
+        "y": 496
+      },
+      "data": {
+        "kind": "device",
+        "deviceType": "pc",
+        "name": "PC 3",
+        "ip": "192.168.1.13",
+        "notes": ""
+      }
+    },
+    {
+      "id": "pc-4",
+      "type": "device",
+      "position": {
+        "x": 640,
+        "y": 496
+      },
+      "data": {
+        "kind": "device",
+        "deviceType": "pc",
+        "name": "PC 4",
+        "ip": "192.168.1.14",
+        "notes": ""
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-1",
+      "source": "sw-core",
+      "target": "pc-1",
+      "sourceHandle": "top",
+      "targetHandle": "bottom",
+      "type": "cable",
+      "data": {
+        "cableType": "utp-straight",
+        "label": "",
+        "sourcePort": "Fa0/1",
+        "targetPort": "Eth0"
+      }
+    },
+    {
+      "id": "e-2",
+      "source": "sw-core",
+      "target": "pc-2",
+      "sourceHandle": "top",
+      "targetHandle": "bottom",
+      "type": "cable",
+      "data": {
+        "cableType": "utp-straight",
+        "label": "",
+        "sourcePort": "Fa0/2",
+        "targetPort": "Eth0"
+      }
+    },
+    {
+      "id": "e-3",
+      "source": "sw-core",
+      "target": "pc-3",
+      "sourceHandle": "bottom",
+      "targetHandle": "top",
+      "type": "cable",
+      "data": {
+        "cableType": "utp-straight",
+        "label": "",
+        "sourcePort": "Fa0/3",
+        "targetPort": "Eth0"
+      }
+    },
+    {
+      "id": "e-4",
+      "source": "sw-core",
+      "target": "pc-4",
+      "sourceHandle": "bottom",
+      "targetHandle": "top",
+      "type": "cable",
+      "data": {
+        "cableType": "utp-straight",
+        "label": "",
+        "sourcePort": "Fa0/4",
+        "targetPort": "Eth0"
+      }
+    }
+  ]
+}

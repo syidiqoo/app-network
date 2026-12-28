@@ -1,0 +1,152 @@
+{
+  "format": "nettopo",
+  "version": 1,
+  "name": "Ring",
+  "nodes": [
+    {
+      "id": "t-title",
+      "type": "text",
+      "position": {
+        "x": 256,
+        "y": 24
+      },
+      "data": {
+        "kind": "text",
+        "text": "Ring Topology",
+        "width": 220
+      }
+    },
+    {
+      "id": "a-ring",
+      "type": "area",
+      "position": {
+        "x": 192,
+        "y": 96
+      },
+      "data": {
+        "kind": "area",
+        "title": "Core Ring",
+        "width": 640,
+        "height": 528
+      }
+    },
+    {
+      "id": "sw-a",
+      "type": "device",
+      "position": {
+        "x": 256,
+        "y": 128
+      },
+      "data": {
+        "kind": "device",
+        "deviceType": "switch",
+        "name": "Switch A",
+        "ip": "10.0.0.1",
+        "notes": ""
+      }
+    },
+    {
+      "id": "sw-b",
+      "type": "device",
+      "position": {
+        "x": 608,
+        "y": 128
+      },
+      "data": {
+        "kind": "device",
+        "deviceType": "switch",
+        "name": "Switch B",
+        "ip": "10.0.0.2",
+        "notes": ""
+      }
+    },
+    {
+      "id": "sw-c",
+      "type": "device",
+      "position": {
+        "x": 608,
+        "y": 448
+      },
+      "data": {
+        "kind": "device",
+        "deviceType": "switch",
+        "name": "Switch C",
+        "ip": "10.0.0.3",
+        "notes": ""
+      }
+    },
+    {
+      "id": "sw-d",
+      "type": "device",
+      "position": {
+        "x": 256,
+        "y": 448
+      },
+      "data": {
+        "kind": "device",
+        "deviceType": "switch",
+        "name": "Switch D",
+        "ip": "10.0.0.4",
+        "notes": ""
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-1",
+      "source": "sw-a",
+      "target": "sw-b",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "type": "cable",
+      "data": {
+        "cableType": "fiber",
+        "label": "Fiber",
+        "sourcePort": "Gi0/1",
+        "targetPort": "Gi0/2"
+      }
+    },
+    {
+      "id": "e-2",
+      "source": "sw-b",
+      "target": "sw-c",
+      "sourceHandle": "bottom",
+      "targetHandle": "top",
+      "type": "cable",
+      "data": {
+        "cableType": "fiber",
+        "label": "Fiber",
+        "sourcePort": "Gi0/2",
+        "targetPort": "Gi0/1"
+      }
+    },
+    {
+      "id": "e-3",
+      "source": "sw-c",
+      "target": "sw-d",
+      "sourceHandle": "left",
+      "targetHandle": "right",
+      "type": "cable",
+      "data": {
+        "cableType": "fiber",
+        "label": "Fiber",
+        "sourcePort": "Gi0/1",
+        "targetPort": "Gi0/2"
+      }
+    },
+    {
+      "id": "e-4",
+      "source": "sw-d",
+      "target": "sw-a",
+      "sourceHandle": "top",
+      "targetHandle": "bottom",
+      "type": "cable",
+      "data": {
+        "cableType": "fiber",
+        "label": "Fiber",
+        "sourcePort": "Gi0/2",
+        "targetPort": "Gi0/1"
+      }
+    }
+  ]
+}
