@@ -42,7 +42,8 @@
         "deviceType": "pc",
         "name": "PC 1",
         "ip": "192.168.1.11",
-        "notes": ""
+        "notes": "",
+        "portCount": 1
       }
     },
     {
@@ -57,7 +58,8 @@
         "deviceType": "pc",
         "name": "PC 2",
         "ip": "192.168.1.12",
-        "notes": ""
+        "notes": "",
+        "portCount": 2
       }
     },
     {
@@ -72,7 +74,8 @@
         "deviceType": "pc",
         "name": "PC 3",
         "ip": "192.168.1.13",
-        "notes": ""
+        "notes": "",
+        "portCount": 2
       }
     },
     {
@@ -87,7 +90,8 @@
         "deviceType": "pc",
         "name": "PC 4",
         "ip": "192.168.1.14",
-        "notes": ""
+        "notes": "",
+        "portCount": 1
       }
     }
   ],
@@ -102,8 +106,8 @@
       "data": {
         "cableType": "utp-straight",
         "label": "Backbone",
-        "sourcePort": "Eth0",
-        "targetPort": "Eth0"
+        "sourcePort": "eth1",
+        "targetPort": "eth1"
       }
     },
     {
@@ -116,8 +120,8 @@
       "data": {
         "cableType": "utp-straight",
         "label": "Backbone",
-        "sourcePort": "Eth1",
-        "targetPort": "Eth0"
+        "sourcePort": "eth2",
+        "targetPort": "eth1"
       }
     },
     {
@@ -130,8 +134,8 @@
       "data": {
         "cableType": "utp-straight",
         "label": "Backbone",
-        "sourcePort": "Eth1",
-        "targetPort": "Eth0"
+        "sourcePort": "eth2",
+        "targetPort": "eth1"
       }
     }
   ]

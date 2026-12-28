@@ -942,33 +942,8 @@ button:disabled {
   border: 2px solid var(--primary);
   border-radius: 50%;
   opacity: 0;
+  transform: translate(-50%, -50%);
   transition: opacity 0.12s ease, background-color 0.12s ease;
-}
-
-.device-handle.react-flow__handle-top {
-  top: 0;
-  left: 50%;
-  transform: translate(-50%, -50%);
-}
-
-.device-handle.react-flow__handle-right {
-  top: 50%;
-  right: 0;
-  left: auto;
-  transform: translate(50%, -50%);
-}
-
-.device-handle.react-flow__handle-bottom {
-  top: auto;
-  bottom: 0;
-  left: 50%;
-  transform: translate(-50%, 50%);
-}
-
-.device-handle.react-flow__handle-left {
-  top: 50%;
-  left: 0;
-  transform: translate(-50%, -50%);
 }
 
 .device-handle::after {
@@ -990,6 +965,16 @@ button:disabled {
 .device-handle.connectingto,
 .device-handle.valid {
   background: var(--primary);
+}
+
+.device-handle.is-disabled {
+  border-color: var(--line);
+}
+
+/* While a cable is selected, its endpoint anchors sit on the handles; hide handles so the anchors receive the drag. */
+.react-flow.is-edge-selected:not(.is-connecting) .device-handle {
+  opacity: 0;
+  pointer-events: none;
 }
 
 /* ---------- Icon node ---------- */
@@ -1156,6 +1141,30 @@ button:disabled {
 
 .cable-halo {
   pointer-events: none;
+}
+
+.react-flow__edgeupdater {
+  opacity: 0;
+  fill: var(--surface);
+  stroke: var(--primary);
+  stroke-width: 2;
+  pointer-events: none;
+  cursor: grab;
+  transition: opacity 0.12s ease, fill 0.12s ease;
+}
+
+.react-flow__edge.selected .react-flow__edgeupdater,
+.react-flow__edge.updating .react-flow__edgeupdater {
+  opacity: 1;
+  pointer-events: all;
+}
+
+.react-flow__edgeupdater:hover {
+  fill: var(--primary);
+}
+
+.react-flow__edgeupdater:active {
+  cursor: grabbing;
 }
 
 .cable-control {
@@ -1499,6 +1508,17 @@ body.is-bending-cable * {
   font-size: 12px;
   font-weight: 600;
   border-radius: 5px;
+}
+
+.edge-label-draggable {
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.edge-label-draggable:active {
+  cursor: grabbing;
 }
 
 /* ---------- Canvas panels ---------- */

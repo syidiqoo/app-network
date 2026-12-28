@@ -52,6 +52,8 @@ import {
   clampAreaSize,
   canonicalSnapshot,
   applySnapshot,
+  deviceDisplayName,
+  devicePortCount,
   duplicateData,
   makeAreaNode,
   makeCableEdge,
@@ -60,8 +62,10 @@ import {
   makeTextNode,
   nextAreaTitle,
   nextDeviceName,
+  nextFreePort,
   nextTextLabel,
   readProjectFile,
+  reconnectCablePorts,
   serializeProject,
   slugify,
   snapPosition,
@@ -85,6 +89,7 @@ import {
   HANDLE_IDS,
   ICON_DEFAULT_SIZE,
   TEXT_DEFAULT_WIDTH,
+  type CableLabelKey,
   type CableType,
   type CornerStyle,
   type DeviceType,
@@ -103,6 +108,10 @@ const SNAP_GRID: [number, number] = [GRID_SIZE, GRID_SIZE];
 const FIT_VIEW_OPTIONS = { padding: 0.2, maxZoom: 1 };
 const PRO_OPTIONS = { hideAttribution: true };
 const DRAG_MIME = 'application/x-nettopo';
+
+function asHandleId(value: string | null | undefined, fallback: HandleId): HandleId {
+  return (HANDLE_IDS as readonly string[]).includes(value ?? '') ? (value as HandleId) : fallback;
+}
 
 type EditorProps = {
   initialProject: NettopoProject;
@@ -218,6 +227,7 @@ export function Editor({
   const clipboardRef = useRef<DiagramSnapshot | null>(null);
   const warnedAutosaveRef = useRef(false);
   const rfRef = useRef<ReactFlowInstance<NettopoNode, NettopoEdge> | null>(null);
+  const reconnectingEdgeRef = useRef<string | null>(null);
   const canvasWrapRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const iconInputRef = useRef<HTMLInputElement>(null);
@@ -376,15 +386,33 @@ export function Editor({
       endFieldEdit();
       const { source, target } = connection;
       if (!source || !target || source === target) return;
-      const normalize = (value: string | null | undefined, fallback: HandleId): HandleId =>
-        (HANDLE_IDS as readonly string[]).includes(value ?? '') ? (value as HandleId) : fallback;
+      const pickPort = (nodeId: string): string | null => {
+        const node = nodesRef.current.find((n) => n.id === nodeId);
+        if (!node || node.data.kind !== 'device') return '';
+        const port = nextFreePort(node.id, node.data, edgesRef.current);
+        if (port === null) {
+          notify(
+            `All ${devicePortCount(node.data)} ports on "${deviceDisplayName(node.data)}" are in use. Increase its ports first.`,
+            'error',
+          );
+          return null;
+        }
+        return port;
+      };
+      const wireless = activeCable === 'wireless';
+      const sourcePort = wireless ? '' : pickPort(source);
+      if (sourcePort === null) return;
+      const targetPort = wireless ? '' : pickPort(target);
+      if (targetPort === null) return;
       const edge = makeCableEdge(
         source,
         target,
-        normalize(connection.sourceHandle, 'right'),
-        normalize(connection.targetHandle, 'left'),
+        asHandleId(connection.sourceHandle, 'right'),
+        asHandleId(connection.targetHandle, 'left'),
         activeCable,
       );
+      edge.data.sourcePort = sourcePort;
+      edge.data.targetPort = targetPort;
       const nextNodes = nodesRef.current.map((n) => ({ ...n, selected: false }));
       const nextEdges: NettopoEdge[] = [
         ...edgesRef.current.map((e) => ({ ...e, selected: false })),
@@ -392,7 +420,55 @@ export function Editor({
       ];
       commitDiagram(nextNodes, nextEdges, { edges: [edge.id] });
     },
-    [activeCable, commitDiagram, endFieldEdit],
+    [activeCable, commitDiagram, endFieldEdit, notify],
+  );
+
+  const isValidConnection = useCallback(
+    (connection: Connection | NettopoEdge) => {
+      const { source, target } = connection;
+      if (!source || !target || source === target) return false;
+      const reconnectId = reconnectingEdgeRef.current;
+      const reconnectEdge = reconnectId ? edgesRef.current.find((edge) => edge.id === reconnectId) : undefined;
+      const cableType = reconnectEdge?.data.cableType ?? activeCable;
+      if (cableType === 'wireless') return true;
+      const edges = reconnectEdge
+        ? edgesRef.current.filter((edge) => edge.id !== reconnectEdge.id)
+        : edgesRef.current;
+      const hasFreePort = (nodeId: string) => {
+        const node = nodesRef.current.find((item) => item.id === nodeId);
+        return node?.data.kind === 'device' && nextFreePort(node.id, node.data, edges) !== null;
+      };
+      return hasFreePort(source) && hasFreePort(target);
+    },
+    [activeCable],
+  );
+
+  const handleReconnect = useCallback(
+    (oldEdge: NettopoEdge, connection: Connection) => {
+      const { source, target } = connection;
+      if (!source || !target || source === target) return;
+      const current = edgesRef.current.find((edge) => edge.id === oldEdge.id);
+      if (!current) return;
+      const ports = reconnectCablePorts(current, { source, target }, nodesRef.current, edgesRef.current);
+      if (!ports) {
+        notify('Cannot reconnect this cable because a device has no free ports. Increase its ports first.', 'error');
+        return;
+      }
+      const nextEdges = edgesRef.current.map((edge) =>
+        edge.id === current.id
+          ? {
+              ...edge,
+              source,
+              target,
+              sourceHandle: asHandleId(connection.sourceHandle, 'right'),
+              targetHandle: asHandleId(connection.targetHandle, 'left'),
+              data: { ...edge.data, ...ports },
+            }
+          : edge,
+      );
+      commitDiagram(nodesRef.current, nextEdges, { edges: [current.id] });
+    },
+    [commitDiagram, notify],
   );
 
   const captureSelection = useCallback((): DiagramSnapshot | null => {
@@ -533,6 +609,24 @@ export function Editor({
     [snapEnabled],
   );
 
+  const setCableLabelOffset = useCallback(
+    (id: string, key: CableLabelKey, offset: XYPosition) => {
+      const value = { x: Math.round(offset.x), y: Math.round(offset.y) };
+      const next = edgesRef.current.map((edge) => {
+        if (edge.id !== id) return edge;
+        const patch =
+          key === 'label'
+            ? { labelOffset: value }
+            : key === 'sourcePort'
+              ? { sourcePortOffset: value }
+              : { targetPortOffset: value };
+        return { ...edge, data: { ...edge.data, ...patch } };
+      });
+      setDiagramState(nodesRef.current, next);
+    },
+    [setDiagramState],
+  );
+
   const liveNodePatch = useCallback(
     (patch: NodePatch) => {
       const target = nodesRef.current.find((n) => n.selected);
@@ -562,7 +656,22 @@ export function Editor({
       const target = edgesRef.current.find((e) => e.selected);
       if (!target || target.data.cableType === cableType) return;
       const nextEdges = edgesRef.current.map((edge) =>
-        edge.id === target.id ? { ...edge, data: { ...edge.data, cableType } } : edge,
+        edge.id === target.id
+          ? {
+              ...edge,
+              data:
+                cableType === 'wireless'
+                  ? {
+                      ...edge.data,
+                      cableType,
+                      sourcePort: '',
+                      targetPort: '',
+                      sourcePortOffset: undefined,
+                      targetPortOffset: undefined,
+                    }
+                  : { ...edge.data, cableType },
+            }
+          : edge,
       );
       commitDiagram(nodesRef.current, nextEdges, { edges: [target.id] });
     },
@@ -643,6 +752,16 @@ export function Editor({
     [selectedEdgeId, setCableCorners],
   );
 
+  const fullDeviceIds = useMemo(() => {
+    const full = new Set<string>();
+    if (activeCable === 'wireless') return full;
+    for (const node of nodes) {
+      if (node.data.kind === 'device' && nextFreePort(node.id, node.data, edges) === null) full.add(node.id);
+    }
+    return full;
+  }, [activeCable, edges, nodes]);
+  const canStartCable = useCallback((nodeId: string) => !fullDeviceIds.has(nodeId), [fullDeviceIds]);
+
   const inlineApi = useMemo(
     () => ({
       beginFieldEdit,
@@ -650,11 +769,13 @@ export function Editor({
       setText: setTextLive,
       setAreaSize,
       selectNode: selectOnlyNode,
+      canStartCable,
       setCableWaypoints,
       snapCablePoint,
       setCableCorners,
       clearCableWaypoints,
       turnCable,
+      setCableLabelOffset,
     }),
     [
       beginFieldEdit,
@@ -662,11 +783,13 @@ export function Editor({
       setTextLive,
       setAreaSize,
       selectOnlyNode,
+      canStartCable,
       setCableWaypoints,
       snapCablePoint,
       setCableCorners,
       clearCableWaypoints,
       turnCable,
+      setCableLabelOffset,
     ],
   );
 
@@ -674,6 +797,7 @@ export function Editor({
     (project: NettopoProject, nextServerId: string | null = null) => {
       fieldStartRef.current = null;
       dragStartRef.current = null;
+      reconnectingEdgeRef.current = null;
       historyRef.current = { past: [], future: [] };
       clipboardRef.current = null;
       const nextName = project.name.trim() || 'Untitled topology';
@@ -1279,6 +1403,14 @@ export function Editor({
                 onConnect={handleConnect}
                 onConnectStart={() => setIsConnecting(true)}
                 onConnectEnd={() => setIsConnecting(false)}
+                onReconnect={handleReconnect}
+                onReconnectStart={(_event, edge) => {
+                  reconnectingEdgeRef.current = edge.id;
+                }}
+                onReconnectEnd={() => {
+                  reconnectingEdgeRef.current = null;
+                }}
+                reconnectRadius={12}
                 onInit={(instance) => {
                   rfRef.current = instance;
                 }}
@@ -1291,7 +1423,7 @@ export function Editor({
                 connectionMode={ConnectionMode.Loose}
                 connectionLineStyle={connectionLineStyle}
                 connectionRadius={26}
-                isValidConnection={(connection) => connection.source !== connection.target}
+                isValidConnection={isValidConnection}
                 deleteKeyCode={null}
                 elevateNodesOnSelect={false}
                 elevateEdgesOnSelect={false}
@@ -1303,7 +1435,7 @@ export function Editor({
                 maxZoom={2.5}
                 zoomOnDoubleClick={false}
                 proOptions={PRO_OPTIONS}
-                className={isConnecting ? 'is-connecting' : ''}
+                className={`${isConnecting ? 'is-connecting' : ''}${selectedEdges.length > 0 ? ' is-edge-selected' : ''}`.trim()}
               >
                 <Background variant={BackgroundVariant.Lines} gap={GRID_SIZE} color="#D3DAE1" lineWidth={1} />
                 <Panel position="bottom-left" className="snap-panel">
@@ -1328,6 +1460,7 @@ export function Editor({
 
           <PropertiesPanel
             nodes={nodes}
+            edges={edges}
             selectedNodes={selectedNodes}
             selectedEdges={selectedEdges}
             onBeginEdit={beginFieldEdit}

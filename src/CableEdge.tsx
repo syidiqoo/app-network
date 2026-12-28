@@ -17,7 +17,14 @@ import {
   type XYPosition,
 } from '@xyflow/react';
 import { EditorInlineContext } from './editorContext';
-import { buildCableGeometry, cableStroke, MIN_ADD_HANDLE_SEGMENT, waypointInsertIndex, type Rect } from './geometry';
+import {
+  buildCableGeometry,
+  cableStroke,
+  MIN_ADD_HANDLE_SEGMENT,
+  nearestPointOnPolyline,
+  waypointInsertIndex,
+  type Rect,
+} from './geometry';
 import { StraightenIcon, TurnIcon } from './icons';
 import {
   CABLE_MAX_WAYPOINTS,
@@ -26,6 +33,7 @@ import {
   DEFAULT_CORNERS,
   DEVICE_NODE_WIDTH,
   HANDLE_IDS,
+  type CableLabelKey,
   type CableType,
   type CornerStyle,
   type HandleId,
@@ -116,11 +124,13 @@ export function CableEdge({
   const rf = useReactFlow();
   const viewport = useViewport();
   const dragRef = useRef<ActiveDrag | null>(null);
+  const labelDragRef = useRef<(() => void) | null>(null);
   const [dragging, setDragging] = useState(false);
 
   useEffect(
     () => () => {
       dragRef.current?.cleanup();
+      labelDragRef.current?.();
     },
     [],
   );
@@ -151,6 +161,53 @@ export function CableEdge({
   const portStyle = (x: number, y: number) => ({
     transform: `translate(-50%, -50%) translate(${x}px, ${y}px)`,
   });
+
+  const offsetOf = (key: CableLabelKey) => {
+    const offset =
+      key === 'label' ? data.labelOffset : key === 'sourcePort' ? data.sourcePortOffset : data.targetPortOffset;
+    return { x: offset?.x ?? 0, y: offset?.y ?? 0 };
+  };
+  const baseOf = (key: CableLabelKey): XYPosition =>
+    key === 'sourcePort' ? geometry.sourcePort : key === 'label' ? geometry.middle : geometry.targetPort;
+  const labelStyle = (key: CableLabelKey, base: XYPosition) => {
+    const offset = offsetOf(key);
+    const point = nearestPointOnPolyline(geometry.points, { x: base.x + offset.x, y: base.y + offset.y });
+    return portStyle(point.x, point.y);
+  };
+
+  const beginLabelDrag = (event: ReactPointerEvent<HTMLDivElement>, key: CableLabelKey) => {
+    if (!api || labelDragRef.current || (event.pointerType === 'mouse' && event.button !== 0)) return;
+    event.stopPropagation();
+    event.preventDefault();
+    const pointerId = event.pointerId;
+    const base = baseOf(key);
+    api.beginFieldEdit();
+    const onMove = (moveEvent: PointerEvent) => {
+      if (moveEvent.pointerId !== pointerId) return;
+      moveEvent.preventDefault();
+      const pointer = rf.screenToFlowPosition({ x: moveEvent.clientX, y: moveEvent.clientY });
+      const point = nearestPointOnPolyline(geometry.points, pointer);
+      api.setCableLabelOffset(id, key, {
+        x: Math.round(point.x - base.x),
+        y: Math.round(point.y - base.y),
+      });
+    };
+    const onFinish = (finishEvent: PointerEvent) => {
+      if (finishEvent.pointerId !== pointerId) return;
+      labelDragRef.current?.();
+    };
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onFinish);
+      window.removeEventListener('pointercancel', onFinish);
+      labelDragRef.current = null;
+      api.endFieldEdit();
+    };
+    labelDragRef.current = cleanup;
+    window.addEventListener('pointermove', onMove, { passive: false });
+    window.addEventListener('pointerup', onFinish);
+    window.addEventListener('pointercancel', onFinish);
+  };
 
   const removeWaypoint = (index: number) => {
     if (!api) return;
@@ -276,24 +333,30 @@ export function CableEdge({
       <EdgeLabelRenderer>
         {data.sourcePort.trim() !== '' && (
           <div
-            className="edge-label edge-label-port nopan"
-            style={portStyle(geometry.sourcePort.x, geometry.sourcePort.y)}
+            className={`edge-label edge-label-port nopan nodrag${api ? ' edge-label-draggable' : ''}`}
+            style={labelStyle('sourcePort', geometry.sourcePort)}
+            title={api ? 'Drag along cable' : undefined}
+            onPointerDown={(event) => beginLabelDrag(event, 'sourcePort')}
           >
             {data.sourcePort}
           </div>
         )}
         {data.label.trim() !== '' && (
           <div
-            className="edge-label edge-label-mid nopan"
-            style={portStyle(geometry.middle.x, geometry.middle.y)}
+            className={`edge-label edge-label-mid nopan nodrag${api ? ' edge-label-draggable' : ''}`}
+            style={labelStyle('label', geometry.middle)}
+            title={api ? 'Drag along cable' : undefined}
+            onPointerDown={(event) => beginLabelDrag(event, 'label')}
           >
             {data.label}
           </div>
         )}
         {data.targetPort.trim() !== '' && (
           <div
-            className="edge-label edge-label-port nopan"
-            style={portStyle(geometry.targetPort.x, geometry.targetPort.y)}
+            className={`edge-label edge-label-port nopan nodrag${api ? ' edge-label-draggable' : ''}`}
+            style={labelStyle('targetPort', geometry.targetPort)}
+            title={api ? 'Drag along cable' : undefined}
+            onPointerDown={(event) => beginLabelDrag(event, 'targetPort')}
           >
             {data.targetPort}
           </div>

@@ -1,27 +1,39 @@
 import { describe, expect, it } from 'vitest';
-import { buildCableGeometry, handlePoint, turnCableWaypoints, waypointInsertIndex } from './geometry';
+import {
+  buildCableGeometry,
+  handlePoint,
+  nearestPointOnPolyline,
+  turnCableWaypoints,
+  waypointInsertIndex,
+} from './geometry';
 import {
   INVALID_FILE_MESSAGE,
   applySnapshot,
   canonicalSnapshot,
   clampAreaSize,
+  connectedDevices,
   devicesInArea,
   duplicateData,
+  formatPort,
   makeAreaNode,
   makeCableEdge,
   makeDeviceNode,
   makeIconNode,
   makeTextNode,
   nextDeviceName,
+  nextFreePort,
+  parsePortNumber,
   parseProject,
   parseProjectText,
   readProjectFile,
+  reconnectCablePorts,
   serializeProject,
   slugify,
   snap,
   snapshotFromProject,
   snapshotsEqual,
   toProject,
+  usedPortsOnDevice,
 } from './model';
 import { ICON_FILE_MESSAGE, isSafeSvgIcon, readIconFile } from './svgIcon';
 import { TEMPLATES } from './templates';
@@ -49,13 +61,13 @@ function validProject(): NettopoProject {
         id: 'r1',
         type: 'device',
         position: { x: 16, y: 32 },
-        data: { kind: 'device', deviceType: 'router', name: 'R1', ip: '', notes: '' },
+        data: { kind: 'device', deviceType: 'router', name: 'R1', ip: '', notes: '', portCount: 5 },
       },
       {
         id: 'sw1',
         type: 'device',
         position: { x: 160, y: 32 },
-        data: { kind: 'device', deviceType: 'switch', name: 'SW1', ip: '10.0.0.2', notes: 'core' },
+        data: { kind: 'device', deviceType: 'switch', name: 'SW1', ip: '10.0.0.2', notes: 'core', portCount: 5 },
       },
       {
         id: 't1',
@@ -108,6 +120,37 @@ describe('templates', () => {
     expect(counts).toEqual({ star: 5, bus: 4, ring: 4, mesh: 4, tree: 7, 'small-office': 7 });
   });
 
+  it('assigns unique eth ports within each template device port count', () => {
+    for (const template of TEMPLATES) {
+      const devices = new Map(
+        template.project.nodes
+          .filter((node) => node.type === 'device')
+          .map((node) => [node.id, node.data as { deviceType: string; portCount: number }]),
+      );
+      const used = new Map<string, Set<number>>();
+      for (const edge of template.project.edges) {
+        if (edge.data.cableType === 'wireless') continue;
+        const endpoints = [
+          [edge.source, edge.data.sourcePort],
+          [edge.target, edge.data.targetPort],
+        ] as const;
+        for (const [deviceId, port] of endpoints) {
+          if (port === '') continue;
+          const number = parsePortNumber(port);
+          expect(number, `${template.id} ${edge.id} ${deviceId} ${port}`).not.toBeNull();
+          const device = devices.get(deviceId);
+          expect(device, `${template.id} ${edge.id} missing device ${deviceId}`).toBeTruthy();
+          if (!device || number === null) continue;
+          expect(number).toBeLessThanOrEqual(device.portCount);
+          const ports = used.get(deviceId) ?? new Set<number>();
+          expect(ports.has(number), `${template.id} duplicate ${port} on ${deviceId}`).toBe(false);
+          ports.add(number);
+          used.set(deviceId, ports);
+        }
+      }
+    }
+  });
+
   it('routes every template cable orthogonally with its stored corner style', () => {
     for (const template of TEMPLATES) {
       const nodeById = new Map(template.project.nodes.map((n) => [n.id, n]));
@@ -157,6 +200,47 @@ describe('parseProject', () => {
     });
     expect(restored.edges[0].data.waypoints).toEqual([]);
     expect(restored.edges[0].data.corners).toBe('rounded');
+  });
+
+  it('opens older devices with their type default port count', () => {
+    const project = validProject();
+    const restored = parseProject({
+      ...project,
+      nodes: project.nodes.map((node) =>
+        node.id === 'r1'
+          ? { ...node, data: { kind: 'device', deviceType: 'router', name: 'R1', ip: '', notes: '' } }
+          : node,
+      ),
+    });
+    expect(restored.nodes[0].data).toMatchObject({ portCount: 5 });
+  });
+
+  it('raises a device port count when a file already uses a higher eth port', () => {
+    const project = validProject();
+    project.edges[0].data.sourcePort = 'eth8';
+    const restored = parseProject(project);
+    expect(restored.nodes[0].data).toMatchObject({ portCount: 8 });
+  });
+
+  it('round-trips cable label offsets and rejects invalid ones', () => {
+    const project = validProject();
+    project.edges[0].data.labelOffset = { x: 12, y: -8 };
+    project.edges[0].data.sourcePortOffset = { x: 4, y: 9 };
+    const restored = parseProject(JSON.parse(serializeProject(project)));
+    expect(restored.edges[0].data.labelOffset).toEqual({ x: 12, y: -8 });
+    expect(restored.edges[0].data.sourcePortOffset).toEqual({ x: 4, y: 9 });
+    expect(restored.edges[0].data.targetPortOffset).toBeUndefined();
+    expect(() =>
+      parseProject({
+        ...validProject(),
+        edges: [
+          {
+            ...validProject().edges[0],
+            data: { ...validProject().edges[0].data, labelOffset: { x: 0, y: null } },
+          },
+        ],
+      }),
+    ).toThrow(INVALID_FILE_MESSAGE);
   });
 
   it('opens older text labels with the default style', () => {
@@ -291,6 +375,9 @@ describe('parseProject', () => {
     ['too many waypoints', { ...validProject(), edges: [{ ...validProject().edges[0], data: { ...validProject().edges[0].data, waypoints: Array.from({ length: 65 }, (_, i) => ({ x: i, y: i })) } }] }],
     ['nan position', { ...validProject(), nodes: [{ ...validProject().nodes[0], position: { x: 0, y: null } }] }],
     ['area too small', { ...validProject(), nodes: [{ ...validProject().nodes[3], data: { kind: 'area', title: 'x', width: 10, height: 10 } }] }],
+    ['zero ports on ethernet device', { ...validProject(), nodes: [{ ...validProject().nodes[0], data: { ...validProject().nodes[0].data, portCount: 0 } }] }],
+    ['too many ports', { ...validProject(), nodes: [{ ...validProject().nodes[0], data: { ...validProject().nodes[0].data, portCount: 33 } }] }],
+    ['ports on non-ethernet device', { ...validProject(), nodes: [{ ...validProject().nodes[0], data: { ...validProject().nodes[0].data, deviceType: 'printer', portCount: 1 } }] }],
   ])('rejects %s', (_label, input) => {
     expect(() => parseProject(input)).toThrow(INVALID_FILE_MESSAGE);
   });
@@ -461,6 +548,94 @@ describe('project helpers', () => {
     expect(nextDeviceName([], 'router')).toBe('Router');
   });
 
+  it('sets and validates ethernet port defaults per device type', () => {
+    expect(makeDeviceNode('internet', { x: 0, y: 0 }).data).toMatchObject({ portCount: 1 });
+    expect(makeDeviceNode('router', { x: 0, y: 0 }).data).toMatchObject({ portCount: 5 });
+    expect(makeDeviceNode('switch-poe', { x: 0, y: 0 }).data).toMatchObject({ portCount: 6 });
+    expect(makeDeviceNode('smartphone', { x: 0, y: 0 }).data).toMatchObject({ portCount: 0 });
+    expect(makeDeviceNode('printer', { x: 0, y: 0 }).data).toMatchObject({ portCount: 0 });
+    expect(formatPort(3)).toBe('eth3');
+    expect(parsePortNumber('eth12')).toBe(12);
+    expect(parsePortNumber('Gi0/1')).toBeNull();
+  });
+
+  it('finds free ports and ignores ports on wireless cables', () => {
+    const router = makeDeviceNode('router', { x: 0, y: 0 });
+    const pc = makeDeviceNode('pc', { x: 200, y: 0 });
+    const first = makeCableEdge(router.id, pc.id, 'right', 'left', 'utp-straight');
+    first.data.sourcePort = 'eth1';
+    first.data.targetPort = 'eth1';
+    const wireless = makeCableEdge(router.id, pc.id, 'right', 'left', 'wireless');
+    wireless.data.sourcePort = 'eth2';
+    expect(usedPortsOnDevice(router.id, [first, wireless]).has(1)).toBe(true);
+    expect(usedPortsOnDevice(router.id, [first, wireless]).has(2)).toBe(false);
+    expect(nextFreePort(router.id, router.data as never, [first])).toBe('eth2');
+    const full = makeDeviceNode('internet', { x: 0, y: 0 });
+    const used = makeCableEdge(full.id, pc.id, 'right', 'left', 'utp-straight');
+    used.data.sourcePort = 'eth1';
+    expect(nextFreePort(full.id, full.data as never, [used])).toBeNull();
+  });
+
+  it('keeps ports on unchanged reconnect endpoints and assigns free ports on new ones', () => {
+    const sw = makeDeviceNode('switch', { x: 0, y: 0 }, 'Core');
+    const sw2 = makeDeviceNode('switch', { x: 200, y: 0 }, 'Edge');
+    const pc = makeDeviceNode('pc', { x: 400, y: 0 }, 'PC');
+    const phone = makeDeviceNode('smartphone', { x: 600, y: 0 }, 'Phone');
+    const internet = makeDeviceNode('internet', { x: 800, y: 0 }, 'WAN');
+    const edge = makeCableEdge(sw.id, pc.id, 'right', 'left', 'utp-straight');
+    edge.data.sourcePort = 'eth2';
+    edge.data.targetPort = 'eth1';
+    const other = makeCableEdge(sw2.id, internet.id, 'right', 'left', 'utp-straight');
+    other.data.sourcePort = 'eth1';
+    other.data.targetPort = 'eth1';
+    expect(reconnectCablePorts(edge, { source: sw.id, target: pc.id }, [sw, sw2, pc], [edge, other])).toEqual({
+      sourcePort: 'eth2',
+      targetPort: 'eth1',
+    });
+    expect(reconnectCablePorts(edge, { source: sw2.id, target: pc.id }, [sw, sw2, pc], [edge, other])).toEqual({
+      sourcePort: 'eth2',
+      targetPort: 'eth1',
+    });
+    expect(reconnectCablePorts(edge, { source: sw.id, target: phone.id }, [sw, pc, phone], [edge])).toEqual({
+      sourcePort: 'eth2',
+      targetPort: '',
+    });
+    expect(reconnectCablePorts(edge, { source: sw.id, target: internet.id }, [sw, pc, internet], [edge, other])).toBeNull();
+    const wireless = makeCableEdge(sw.id, pc.id, 'right', 'left', 'wireless');
+    wireless.data.sourcePort = 'eth3';
+    wireless.data.targetPort = 'eth1';
+    expect(reconnectCablePorts(wireless, { source: sw2.id, target: pc.id }, [sw, sw2, pc], [wireless])).toEqual({
+      sourcePort: '',
+      targetPort: '',
+    });
+  });
+
+  it('lists connected devices naturally ordered by number then letter', () => {
+    const hub = makeDeviceNode('switch', { x: 0, y: 0 }, 'Core');
+    const pc10 = makeDeviceNode('pc', { x: 0, y: 0 }, 'PC 10');
+    const pc2 = makeDeviceNode('pc', { x: 0, y: 0 }, 'PC 2');
+    const alpha = makeDeviceNode('laptop', { x: 0, y: 0 }, '2nd Laptop');
+    const zeta = makeDeviceNode('server', { x: 0, y: 0 }, 'Alpha');
+    const edge = (source: string, target: string) => makeCableEdge(source, target, 'right', 'left', 'utp-straight');
+    const result = connectedDevices(
+      hub.id,
+      [hub, pc10, pc2, alpha, zeta],
+      [
+        edge(hub.id, pc10.id),
+        edge(hub.id, pc2.id),
+        edge(alpha.id, hub.id),
+        edge(zeta.id, hub.id),
+        edge(hub.id, pc10.id),
+      ],
+    );
+    expect(result.map((node) => (node.data as { name: string }).name)).toEqual([
+      '2nd Laptop',
+      'Alpha',
+      'PC 2',
+      'PC 10',
+    ]);
+  });
+
   it('supports every device type', () => {
     expect(DEVICE_TYPES).toHaveLength(16);
     expect(DEVICE_TYPES).toEqual(expect.arrayContaining(['switch-poe', 'cctv', 'cctv-outdoor', 'nvr']));
@@ -548,12 +723,28 @@ const LEFT_BOX = { x: 0, y: 0, width: 40, height: 100 };
 const RIGHT_BOX = { x: 160, y: 0, width: 40, height: 100 };
 
 describe('cable geometry', () => {
-  it('anchors cables at handle points matching React Flow handle boxes', () => {
+  it('anchors cables at eight handle points matching React Flow handle boxes', () => {
     const size = { width: 132, height: 96 };
     expect(handlePoint({ x: 0, y: 0 }, size, 'right')).toEqual({ x: 137, y: 48 });
     expect(handlePoint({ x: 0, y: 0 }, size, 'left')).toEqual({ x: -5, y: 48 });
     expect(handlePoint({ x: 0, y: 0 }, size, 'top')).toEqual({ x: 66, y: -5 });
     expect(handlePoint({ x: 0, y: 0 }, size, 'bottom')).toEqual({ x: 66, y: 101 });
+    expect(handlePoint({ x: 0, y: 0 }, size, 'top-left')).toEqual({ x: -5, y: 0 });
+    expect(handlePoint({ x: 0, y: 0 }, size, 'top-right')).toEqual({ x: 137, y: 0 });
+    expect(handlePoint({ x: 0, y: 0 }, size, 'bottom-right')).toEqual({ x: 137, y: 96 });
+    expect(handlePoint({ x: 0, y: 0 }, size, 'bottom-left')).toEqual({ x: -5, y: 96 });
+  });
+
+  it('routes from corner handles with an orthogonal stub', () => {
+    const geo = buildCableGeometry(45, 50, 155, 110, {
+      sourceSide: 'top-right',
+      targetSide: 'left',
+      sourceBox: LEFT_BOX,
+      targetBox: RIGHT_BOX,
+    });
+    expectOrthogonal(geo.points);
+    expect(geo.points[0]).toEqual({ x: 45, y: 50 });
+    expect(geo.points[geo.points.length - 1]).toEqual({ x: 155, y: 110 });
   });
 
   it('keeps facing handles on the same axis as one straight line', () => {
@@ -687,6 +878,19 @@ describe('cable geometry', () => {
     expect(geo.points[0]).toEqual({ x: 0, y: 0 });
     expect(geo.points[geo.points.length - 1]).toEqual({ x: 320, y: 0 });
     expect(geo.path).toBe('M 0 0 L 320 0');
+  });
+
+  it('projects a dragged label onto the nearest point of the cable path', () => {
+    const points = [
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+      { x: 100, y: 100 },
+    ];
+    expect(nearestPointOnPolyline(points, { x: 40, y: 30 })).toEqual({ x: 40, y: 0 });
+    expect(nearestPointOnPolyline(points, { x: 130, y: 60 })).toEqual({ x: 100, y: 60 });
+    expect(nearestPointOnPolyline(points, { x: -20, y: -10 })).toEqual({ x: 0, y: 0 });
+    expect(nearestPointOnPolyline([{ x: 5, y: 5 }], { x: 1, y: 2 })).toEqual({ x: 5, y: 5 });
+    expect(nearestPointOnPolyline([], { x: 1, y: 2 })).toEqual({ x: 1, y: 2 });
   });
 
   it('inserts a picked waypoint at its place along the route', () => {

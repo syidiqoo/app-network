@@ -42,7 +42,8 @@
         "deviceType": "switch",
         "name": "Switch",
         "ip": "192.168.1.1",
-        "notes": ""
+        "notes": "",
+        "portCount": 5
       }
     },
     {
@@ -57,7 +58,8 @@
         "deviceType": "pc",
         "name": "PC 1",
         "ip": "192.168.1.11",
-        "notes": ""
+        "notes": "",
+        "portCount": 1
       }
     },
     {
@@ -72,7 +74,8 @@
         "deviceType": "pc",
         "name": "PC 2",
         "ip": "192.168.1.12",
-        "notes": ""
+        "notes": "",
+        "portCount": 1
       }
     },
     {
@@ -87,7 +90,8 @@
         "deviceType": "pc",
         "name": "PC 3",
         "ip": "192.168.1.13",
-        "notes": ""
+        "notes": "",
+        "portCount": 1
       }
     },
     {
@@ -102,7 +106,8 @@
         "deviceType": "pc",
         "name": "PC 4",
         "ip": "192.168.1.14",
-        "notes": ""
+        "notes": "",
+        "portCount": 1
       }
     }
   ],
@@ -117,8 +122,8 @@
       "data": {
         "cableType": "utp-straight",
         "label": "",
-        "sourcePort": "Fa0/1",
-        "targetPort": "Eth0"
+        "sourcePort": "eth1",
+        "targetPort": "eth1"
       }
     },
     {
@@ -131,8 +136,8 @@
       "data": {
         "cableType": "utp-straight",
         "label": "",
-        "sourcePort": "Fa0/2",
-        "targetPort": "Eth0"
+        "sourcePort": "eth2",
+        "targetPort": "eth1"
       }
     },
     {
@@ -145,8 +150,8 @@
       "data": {
         "cableType": "utp-straight",
         "label": "",
-        "sourcePort": "Fa0/3",
-        "targetPort": "Eth0"
+        "sourcePort": "eth3",
+        "targetPort": "eth1"
       }
     },
     {
@@ -159,8 +164,8 @@
       "data": {
         "cableType": "utp-straight",
         "label": "",
-        "sourcePort": "Fa0/4",
-        "targetPort": "Eth0"
+        "sourcePort": "eth4",
+        "targetPort": "eth1"
       }
     }
   ]

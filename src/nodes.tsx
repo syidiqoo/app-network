@@ -16,10 +16,22 @@ import {
   AREA_MIN_SIZE,
   type AreaData,
   type DeviceData,
+  type HandleId,
   type IconData,
   type NettopoNode,
   type TextData,
 } from './types';
+
+const DEVICE_HANDLES: Array<{ id: HandleId; position: Position; left: string; top: string }> = [
+  { id: 'top', position: Position.Top, left: '50%', top: '0%' },
+  { id: 'top-right', position: Position.Right, left: '100%', top: '0%' },
+  { id: 'right', position: Position.Right, left: '100%', top: '50%' },
+  { id: 'bottom-right', position: Position.Right, left: '100%', top: '100%' },
+  { id: 'bottom', position: Position.Bottom, left: '50%', top: '100%' },
+  { id: 'bottom-left', position: Position.Left, left: '0%', top: '100%' },
+  { id: 'left', position: Position.Left, left: '0%', top: '50%' },
+  { id: 'top-left', position: Position.Left, left: '0%', top: '0%' },
+];
 
 export function DeviceVisual({ data }: { data: DeviceData }) {
   return (
@@ -50,15 +62,24 @@ export function AreaVisual({ data }: { data: AreaData }) {
   return <div className="area-title">{data.title.trim() || 'Area'}</div>;
 }
 
-export function DeviceNode({ data, selected, isConnectable }: NodeProps<NettopoNode>) {
+export function DeviceNode({ id, data, selected, isConnectable }: NodeProps<NettopoNode>) {
+  const api = useContext(EditorInlineContext);
   if (data.kind !== 'device') return null;
+  const connectable = (isConnectable ?? true) && (api?.canStartCable(id) ?? true);
   return (
     <div className={`device-node${selected ? ' is-selected' : ''}`} data-device-type={data.deviceType}>
       <DeviceVisual data={data} />
-      <Handle type="source" id="top" position={Position.Top} className="device-handle" isConnectable={isConnectable} />
-      <Handle type="source" id="right" position={Position.Right} className="device-handle" isConnectable={isConnectable} />
-      <Handle type="source" id="bottom" position={Position.Bottom} className="device-handle" isConnectable={isConnectable} />
-      <Handle type="source" id="left" position={Position.Left} className="device-handle" isConnectable={isConnectable} />
+      {DEVICE_HANDLES.map((handle) => (
+        <Handle
+          key={handle.id}
+          type="source"
+          id={handle.id}
+          position={handle.position}
+          className={`device-handle${connectable ? '' : ' is-disabled'}`}
+          style={{ left: handle.left, top: handle.top, transform: 'translate(-50%, -50%)' }}
+          isConnectable={connectable}
+        />
+      ))}
     </div>
   );
 }

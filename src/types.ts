@@ -40,6 +40,28 @@ export const DEVICE_META: Record<DeviceType, { label: string; defaultName: strin
   nvr: { label: 'NVR', defaultName: 'NVR' },
 };
 
+// 0 means the device has no Ethernet ports (non-Ethernet endpoint).
+export const DEVICE_DEFAULT_PORTS: Record<DeviceType, number> = {
+  internet: 1,
+  modem: 4,
+  router: 5,
+  switch: 5,
+  'switch-poe': 6,
+  hub: 4,
+  'access-point': 1,
+  firewall: 4,
+  server: 1,
+  pc: 1,
+  laptop: 1,
+  smartphone: 0,
+  printer: 0,
+  cctv: 1,
+  'cctv-outdoor': 1,
+  nvr: 1,
+};
+export const MIN_DEVICE_PORTS = 1;
+export const MAX_DEVICE_PORTS = 32;
+
 export const CABLE_TYPES = ['utp-straight', 'utp-crossover', 'fiber', 'wireless'] as const;
 
 export type CableType = (typeof CABLE_TYPES)[number];
@@ -54,7 +76,16 @@ export const CABLE_META: Record<
   wireless: { label: 'Wireless', color: '#7A4FBF', width: 2, dash: '0.1 7', preview: 'Wireless' },
 };
 
-export const HANDLE_IDS = ['top', 'right', 'bottom', 'left'] as const;
+export const HANDLE_IDS = [
+  'top',
+  'top-right',
+  'right',
+  'bottom-right',
+  'bottom',
+  'bottom-left',
+  'left',
+  'top-left',
+] as const;
 export type HandleId = (typeof HANDLE_IDS)[number];
 
 export const CORNER_STYLES = ['sharp', 'rounded', 'curved'] as const;
@@ -69,6 +100,7 @@ export type DeviceData = {
   name: string;
   ip: string;
   notes: string;
+  portCount: number;
 };
 
 export const TEXT_ALIGNS = ['left', 'center', 'right'] as const;
@@ -131,11 +163,16 @@ export type IconData = {
 
 export type NettopoNodeData = DeviceData | TextData | AreaData | IconData;
 
+export type CableLabelKey = 'label' | 'sourcePort' | 'targetPort';
+
 export type CableData = {
   cableType: CableType;
   label: string;
   sourcePort: string;
   targetPort: string;
+  labelOffset?: XYPosition;
+  sourcePortOffset?: XYPosition;
+  targetPortOffset?: XYPosition;
   waypoints: XYPosition[];
   corners: CornerStyle;
 };

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { buildCableGeometry, cableStroke, handlePoint, type Size } from './geometry';
+import { buildCableGeometry, cableStroke, handlePoint, nearestPointOnPolyline, type Size } from './geometry';
 import { AreaVisual, DeviceVisual, IconVisual, TextVisual, areaCss, textCss } from './nodes';
 import {
   AREA_DEFAULT_WIDTH,
@@ -187,17 +187,23 @@ export function ExportStage({ project, crop, onCrop, stageRef }: ExportStageProp
             const sourcePort = edge.data.sourcePort.trim();
             const targetPort = edge.data.targetPort.trim();
             const middle = edge.data.label.trim();
+            const projectLabel = (base: { x: number; y: number }, offset?: { x: number; y: number }) =>
+              nearestPointOnPolyline(geometry.points, {
+                x: base.x + (offset?.x ?? 0),
+                y: base.y + (offset?.y ?? 0),
+              });
+            const sourcePoint = projectLabel(geometry.sourcePort, edge.data.sourcePortOffset);
+            const middlePoint = projectLabel(geometry.middle, edge.data.labelOffset);
+            const targetPoint = projectLabel(geometry.targetPort, edge.data.targetPortOffset);
+            const labelTransform = (point: { x: number; y: number }) =>
+              `translate(-50%, -50%) translate(${point.x - offsetX}px, ${point.y - offsetY}px)`;
             return (
               <div key={edge.id}>
                 {sourcePort !== '' && (
                   <div
                     className="edge-label edge-label-port"
                     data-export-el
-                    style={{
-                      transform: `translate(-50%, -50%) translate(${geometry.sourcePort.x - offsetX}px, ${
-                        geometry.sourcePort.y - offsetY
-                      }px)`,
-                    }}
+                    style={{ transform: labelTransform(sourcePoint) }}
                   >
                     {sourcePort}
                   </div>
@@ -206,11 +212,7 @@ export function ExportStage({ project, crop, onCrop, stageRef }: ExportStageProp
                   <div
                     className="edge-label edge-label-mid"
                     data-export-el
-                    style={{
-                      transform: `translate(-50%, -50%) translate(${geometry.middle.x - offsetX}px, ${
-                        geometry.middle.y - offsetY
-                      }px)`,
-                    }}
+                    style={{ transform: labelTransform(middlePoint) }}
                   >
                     {middle}
                   </div>
@@ -219,11 +221,7 @@ export function ExportStage({ project, crop, onCrop, stageRef }: ExportStageProp
                   <div
                     className="edge-label edge-label-port"
                     data-export-el
-                    style={{
-                      transform: `translate(-50%, -50%) translate(${geometry.targetPort.x - offsetX}px, ${
-                        geometry.targetPort.y - offsetY
-                      }px)`,
-                    }}
+                    style={{ transform: labelTransform(targetPoint) }}
                   >
                     {targetPort}
                   </div>

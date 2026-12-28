@@ -15,6 +15,7 @@ import {
   DEFAULT_TEXT_ALIGN,
   DEFAULT_TEXT_BOLD,
   DEFAULT_TEXT_COLOR,
+  DEVICE_DEFAULT_PORTS,
   DEVICE_META,
   DEVICE_NODE_HEIGHT,
   DEVICE_NODE_WIDTH,
@@ -24,7 +25,9 @@ import {
   ICON_DEFAULT_SIZE,
   ICON_MAX_SIZE,
   ICON_MIN_SIZE,
+  MAX_DEVICE_PORTS,
   MAX_PROJECT_BYTES,
+  MIN_DEVICE_PORTS,
   TEXT_ALIGNS,
   TEXT_COLORS,
   TEXT_DEFAULT_WIDTH,
@@ -81,7 +84,142 @@ export function makeDeviceData(
   deviceType: DeviceType,
   name = DEVICE_META[deviceType].defaultName,
 ): DeviceData {
-  return { kind: 'device', deviceType, name, ip: '', notes: '' };
+  return {
+    kind: 'device',
+    deviceType,
+    name,
+    ip: '',
+    notes: '',
+    portCount: DEVICE_DEFAULT_PORTS[deviceType],
+  };
+}
+
+const PORT_PATTERN = /^eth(\d+)$/;
+
+export function formatPort(port: number): string {
+  return `eth${port}`;
+}
+
+export function parsePortNumber(value: string): number | null {
+  const match = PORT_PATTERN.exec(value.trim());
+  if (!match) return null;
+  const port = Number(match[1]);
+  return Number.isInteger(port) && port >= 1 && port <= MAX_DEVICE_PORTS ? port : null;
+}
+
+export function devicePortCount(data: DeviceData): number {
+  if (DEVICE_DEFAULT_PORTS[data.deviceType] === 0) return 0;
+  const raw =
+    typeof data.portCount === 'number' && Number.isFinite(data.portCount)
+      ? data.portCount
+      : DEVICE_DEFAULT_PORTS[data.deviceType];
+  return Math.min(MAX_DEVICE_PORTS, Math.max(MIN_DEVICE_PORTS, Math.round(raw)));
+}
+
+// Map of port number -> cable currently using that port on the device (both directions).
+export function usedPortsOnDevice(
+  deviceId: string,
+  edges: NettopoEdge[],
+  excludeEdgeId?: string,
+): Map<number, NettopoEdge> {
+  const used = new Map<number, NettopoEdge>();
+  for (const edge of edges) {
+    if (edge.id === excludeEdgeId || edge.data.cableType === 'wireless') continue;
+    if (edge.source === deviceId) {
+      const port = parsePortNumber(edge.data.sourcePort);
+      if (port !== null) used.set(port, edge);
+    }
+    if (edge.target === deviceId) {
+      const port = parsePortNumber(edge.data.targetPort);
+      if (port !== null) used.set(port, edge);
+    }
+  }
+  return used;
+}
+
+export function highestUsedPort(deviceId: string, edges: NettopoEdge[]): number {
+  let highest = 0;
+  for (const port of usedPortsOnDevice(deviceId, edges).keys()) {
+    if (port > highest) highest = port;
+  }
+  return highest;
+}
+
+export function nextFreePort(deviceId: string, data: DeviceData, edges: NettopoEdge[]): string | null {
+  const total = devicePortCount(data);
+  if (total === 0) return '';
+  const used = usedPortsOnDevice(deviceId, edges);
+  for (let port = 1; port <= total; port += 1) {
+    if (!used.has(port)) return formatPort(port);
+  }
+  return null;
+}
+
+export function reconnectCablePorts(
+  edge: NettopoEdge,
+  connection: { source: string; target: string },
+  nodes: NettopoNode[],
+  edges: NettopoEdge[],
+): { sourcePort: string; targetPort: string } | null {
+  if (connection.source === connection.target) return null;
+  if (edge.data.cableType === 'wireless') return { sourcePort: '', targetPort: '' };
+  const otherEdges = edges.filter((item) => item.id !== edge.id);
+  const pickPort = (nodeId: string, previousNodeId: string, previousPort: string): string | null => {
+    if (nodeId === previousNodeId) return previousPort;
+    const node = nodes.find((item) => item.id === nodeId);
+    if (!node || node.data.kind !== 'device') return null;
+    return nextFreePort(nodeId, node.data, otherEdges);
+  };
+  const sourcePort = pickPort(connection.source, edge.source, edge.data.sourcePort);
+  if (sourcePort === null) return null;
+  const targetPort = pickPort(connection.target, edge.target, edge.data.targetPort);
+  if (targetPort === null) return null;
+  return { sourcePort, targetPort };
+}
+
+export function compareNatural(a: string, b: string): number {
+  const left = a.match(/\d+|\D+/g) ?? [];
+  const right = b.match(/\d+|\D+/g) ?? [];
+  const length = Math.max(left.length, right.length);
+  for (let i = 0; i < length; i += 1) {
+    const x = left[i];
+    const y = right[i];
+    if (x === undefined) return -1;
+    if (y === undefined) return 1;
+    const xDigit = /^\d/.test(x);
+    const yDigit = /^\d/.test(y);
+    if (xDigit && yDigit) {
+      const diff = Number(x) - Number(y);
+      if (diff !== 0) return diff;
+      if (x.length !== y.length) return x.length - y.length;
+      continue;
+    }
+    if (xDigit !== yDigit) return xDigit ? -1 : 1;
+    const folded = x.toLowerCase().localeCompare(y.toLowerCase());
+    if (folded !== 0) return folded;
+    if (x !== y) return x < y ? -1 : 1;
+  }
+  return 0;
+}
+
+export function deviceDisplayName(data: DeviceData): string {
+  return data.name.trim() || DEVICE_META[data.deviceType].label;
+}
+
+export function connectedDevices(deviceId: string, nodes: NettopoNode[], edges: NettopoEdge[]): NettopoNode[] {
+  const ids = new Set<string>();
+  for (const edge of edges) {
+    if (edge.source === deviceId) ids.add(edge.target);
+    if (edge.target === deviceId) ids.add(edge.source);
+  }
+  ids.delete(deviceId);
+  return nodes
+    .filter((node) => ids.has(node.id) && node.data.kind === 'device')
+    .sort((a, b) => {
+      const left = deviceDisplayName(a.data as DeviceData);
+      const right = deviceDisplayName(b.data as DeviceData);
+      return compareNatural(left, right) || compareNatural(a.id, b.id);
+    });
 }
 
 export function makeDeviceNode(deviceType: DeviceType, position: XYPosition, name?: string): NettopoNode {
@@ -171,8 +309,18 @@ function isAreaLineWidth(value: unknown): value is AreaLineWidth {
   return typeof value === 'number' && (AREA_LINE_WIDTHS as readonly number[]).includes(value);
 }
 
+function cloneOffset(offset: XYPosition | undefined): XYPosition | undefined {
+  return offset ? { x: offset.x, y: offset.y } : undefined;
+}
+
 function cloneCableData(data: CableData): CableData {
-  return { ...data, waypoints: data.waypoints.map((point) => ({ x: point.x, y: point.y })) };
+  return {
+    ...data,
+    labelOffset: cloneOffset(data.labelOffset),
+    sourcePortOffset: cloneOffset(data.sourcePortOffset),
+    targetPortOffset: cloneOffset(data.targetPortOffset),
+    waypoints: data.waypoints.map((point) => ({ x: point.x, y: point.y })),
+  };
 }
 
 function uniqueName(existing: string[], base: string): string {
@@ -217,9 +365,29 @@ export function devicesInArea(area: NettopoNode, nodes: NettopoNode[]): NettopoN
   });
 }
 
+function normalizePortCount(deviceType: DeviceType, value: unknown): number {
+  const fallback = DEVICE_DEFAULT_PORTS[deviceType];
+  if (fallback === 0) return 0;
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.min(MAX_DEVICE_PORTS, Math.max(MIN_DEVICE_PORTS, Math.round(value)));
+}
+
+function normalizeOffset(value: unknown): XYPosition | undefined {
+  if (!isRecord(value) || !isFiniteNumber(value.x) || !isFiniteNumber(value.y)) return undefined;
+  if (Math.abs(value.x) > 100_000 || Math.abs(value.y) > 100_000) return undefined;
+  return { x: value.x, y: value.y };
+}
+
 function normalizeNodeData(data: NettopoNode['data']): NettopoNode['data'] {
   if (data.kind === 'device') {
-    return { kind: 'device', deviceType: data.deviceType, name: data.name, ip: data.ip, notes: data.notes };
+    return {
+      kind: 'device',
+      deviceType: data.deviceType,
+      name: data.name,
+      ip: data.ip,
+      notes: data.notes,
+      portCount: normalizePortCount(data.deviceType, data.portCount),
+    };
   }
   if (data.kind === 'text') {
     return {
@@ -284,11 +452,17 @@ function normalizeCable(data: CableData | undefined): CableData {
   const cableType = data && (CABLE_TYPES as readonly string[]).includes(data.cableType)
     ? data.cableType
     : 'utp-straight';
+  const labelOffset = normalizeOffset(data?.labelOffset);
+  const sourcePortOffset = normalizeOffset(data?.sourcePortOffset);
+  const targetPortOffset = normalizeOffset(data?.targetPortOffset);
   return {
     cableType,
     label: data?.label ?? '',
     sourcePort: data?.sourcePort ?? '',
     targetPort: data?.targetPort ?? '',
+    ...(labelOffset ? { labelOffset } : {}),
+    ...(sourcePortOffset ? { sourcePortOffset } : {}),
+    ...(targetPortOffset ? { targetPortOffset } : {}),
     waypoints: Array.isArray(data?.waypoints)
       ? data.waypoints
           .slice(0, CABLE_MAX_WAYPOINTS)
@@ -395,16 +569,29 @@ function validateNode(raw: unknown, ids: Set<string>): ProjectNode {
   if (type === 'device') {
     if (typeof data.deviceType !== 'string' || !(DEVICE_TYPES as readonly string[]).includes(data.deviceType)) fail();
     if (!isShortString(data.name, 200) || !isShortString(data.ip, 200) || !isShortString(data.notes, 4000)) fail();
+    const deviceType = data.deviceType as DeviceType;
+    const portCount = data.portCount === undefined ? DEVICE_DEFAULT_PORTS[deviceType] : data.portCount;
+    if (DEVICE_DEFAULT_PORTS[deviceType] === 0) {
+      if (portCount !== 0) fail();
+    } else if (
+      !isFiniteNumber(portCount) ||
+      !Number.isInteger(portCount) ||
+      portCount < MIN_DEVICE_PORTS ||
+      portCount > MAX_DEVICE_PORTS
+    ) {
+      fail();
+    }
     return {
       id,
       type: 'device',
       position: pos,
       data: {
         kind: 'device',
-        deviceType: data.deviceType as DeviceType,
+        deviceType,
         name: data.name,
         ip: data.ip,
         notes: data.notes,
+        portCount,
       },
     };
   }
@@ -491,6 +678,9 @@ function validateEdge(raw: unknown, edgeIds: Set<string>, deviceIds: Set<string>
   ) {
     fail();
   }
+  const labelOffset = validateOffset(data.labelOffset);
+  const sourcePortOffset = validateOffset(data.sourcePortOffset);
+  const targetPortOffset = validateOffset(data.targetPortOffset);
   if (data.corners !== undefined && !isCornerStyle(data.corners)) fail();
   return {
     id,
@@ -504,10 +694,20 @@ function validateEdge(raw: unknown, edgeIds: Set<string>, deviceIds: Set<string>
       label: data.label,
       sourcePort: data.sourcePort,
       targetPort: data.targetPort,
+      ...(labelOffset ? { labelOffset } : {}),
+      ...(sourcePortOffset ? { sourcePortOffset } : {}),
+      ...(targetPortOffset ? { targetPortOffset } : {}),
       waypoints: validateWaypoints(data.waypoints),
       corners: isCornerStyle(data.corners) ? data.corners : DEFAULT_CORNERS,
     },
   };
+}
+
+function validateOffset(value: unknown): XYPosition | undefined {
+  if (value === undefined) return undefined;
+  if (!isRecord(value) || !isFiniteNumber(value.x) || !isFiniteNumber(value.y)) fail();
+  if (Math.abs(value.x) > 100_000 || Math.abs(value.y) > 100_000) fail();
+  return { x: value.x, y: value.y };
 }
 
 export function parseProject(input: unknown): NettopoProject {
@@ -523,11 +723,31 @@ export function parseProject(input: unknown): NettopoProject {
   const edgeIds = new Set<string>();
   const edges = input.edges.map((e) => validateEdge(e, edgeIds, deviceIds));
 
+  // Older files can reference eth ports above the default count; raise the count so the port stays selectable.
+  const requiredPorts = new Map<string, number>();
+  for (const edge of edges) {
+    if (edge.data.cableType === 'wireless') continue;
+    const endpoints: Array<[string, string]> = [
+      [edge.source, edge.data.sourcePort],
+      [edge.target, edge.data.targetPort],
+    ];
+    for (const [deviceId, portLabel] of endpoints) {
+      const port = parsePortNumber(portLabel);
+      if (port !== null && port > (requiredPorts.get(deviceId) ?? 0)) requiredPorts.set(deviceId, port);
+    }
+  }
+  const nodesWithPorts = nodes.map((node) => {
+    if (node.type !== 'device' || node.data.kind !== 'device') return node;
+    const required = requiredPorts.get(node.id) ?? 0;
+    if (required <= node.data.portCount || DEVICE_DEFAULT_PORTS[node.data.deviceType] === 0) return node;
+    return { ...node, data: { ...node.data, portCount: Math.min(MAX_DEVICE_PORTS, required) } };
+  });
+
   return {
     format: 'nettopo',
     version: 1,
     name: input.name,
-    nodes,
+    nodes: nodesWithPorts,
     edges,
   };
 }

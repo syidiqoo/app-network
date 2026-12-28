@@ -1,7 +1,16 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { CableSwatch, CornerPicker } from './CableEdge';
 import { CloseIcon, CopyIcon, DeviceGlyph, SelectIcon, StraightenIcon, TrashIcon, TurnIcon } from './icons';
-import { devicesInArea } from './model';
+import {
+  connectedDevices,
+  deviceDisplayName,
+  devicePortCount,
+  devicesInArea,
+  formatPort,
+  highestUsedPort,
+  parsePortNumber,
+  usedPortsOnDevice,
+} from './model';
 import {
   AREA_LINE_DASH,
   AREA_LINE_STYLE_LABELS,
@@ -14,6 +23,8 @@ import {
   DEVICE_META,
   ICON_MAX_SIZE,
   ICON_MIN_SIZE,
+  MAX_DEVICE_PORTS,
+  MIN_DEVICE_PORTS,
   TEXT_ALIGNS,
   TEXT_COLORS,
   type AreaData,
@@ -45,6 +56,7 @@ const ALIGN_PATHS: Record<TextAlign, string> = {
 
 type PropertiesPanelProps = {
   nodes: NettopoNode[];
+  edges: NettopoEdge[];
   selectedNodes: NettopoNode[];
   selectedEdges: NettopoEdge[];
   onBeginEdit: () => void;
@@ -66,12 +78,13 @@ type NumberFieldProps = {
   value: number;
   min: number;
   max: number;
+  step?: number;
   onBegin: () => void;
   onCommit: (value: number) => void;
   onEnd: () => void;
 };
 
-function NumberField({ id, label, value, min, max, onBegin, onCommit, onEnd }: NumberFieldProps) {
+function NumberField({ id, label, value, min, max, step = 16, onBegin, onCommit, onEnd }: NumberFieldProps) {
   const [draft, setDraft] = useState(String(value));
 
   useEffect(() => {
@@ -98,7 +111,7 @@ function NumberField({ id, label, value, min, max, onBegin, onCommit, onEnd }: N
         inputMode="numeric"
         min={min}
         max={max}
-        step={16}
+        step={step}
         value={draft}
         onFocus={onBegin}
         onChange={(event) => setDraft(event.target.value)}
@@ -117,8 +130,92 @@ function NumberField({ id, label, value, min, max, onBegin, onCommit, onEnd }: N
   );
 }
 
+function otherDeviceName(edge: NettopoEdge, deviceId: string, nodes: NettopoNode[]): string {
+  const otherId = edge.source === deviceId ? edge.target : edge.source;
+  const other = nodes.find((node) => node.id === otherId);
+  return other && other.data.kind === 'device' ? deviceDisplayName(other.data) : otherId;
+}
+
+type PortSelectProps = {
+  id: string;
+  label: string;
+  field: 'sourcePort' | 'targetPort';
+  device: NettopoNode | undefined;
+  edge: NettopoEdge;
+  nodes: NettopoNode[];
+  edges: NettopoEdge[];
+  onBegin: () => void;
+  onEnd: () => void;
+  onPatch: (port: string) => void;
+};
+
+function PortSelect({ id, label, field, device, edge, nodes, edges, onBegin, onEnd, onPatch }: PortSelectProps) {
+  const current = edge.data[field];
+  const deviceData = device && device.data.kind === 'device' ? device.data : null;
+  const total = deviceData ? devicePortCount(deviceData) : 0;
+
+  if (edge.data.cableType === 'wireless') {
+    return (
+      <div className="field">
+        <label htmlFor={id}>{label}</label>
+        <select id={id} value={current} disabled>
+          <option value={current}>{current.trim() !== '' ? current : 'Wireless (no port)'}</option>
+        </select>
+      </div>
+    );
+  }
+
+  if (!device || !deviceData || total === 0) {
+    return (
+      <div className="field">
+        <label htmlFor={id}>{label}</label>
+        <select id={id} value={current} disabled>
+          {current.trim() !== '' ? (
+            <option value={current}>{current}</option>
+          ) : (
+            <option value="">Non-Ethernet</option>
+          )}
+        </select>
+      </div>
+    );
+  }
+
+  const used = usedPortsOnDevice(device.id, edges, edge.id);
+  const legacy = current.trim() !== '' && parsePortNumber(current) === null;
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <select
+        id={id}
+        value={current}
+        onChange={(event) => {
+          onBegin();
+          onPatch(event.target.value);
+          onEnd();
+        }}
+      >
+        <option value="" disabled>
+          Select port
+        </option>
+        {legacy && <option value={current}>{current} (legacy)</option>}
+        {Array.from({ length: total }, (_, index) => {
+          const port = index + 1;
+          const usedBy = used.get(port);
+          return (
+            <option key={port} value={formatPort(port)} disabled={Boolean(usedBy)}>
+              {formatPort(port)}
+              {usedBy ? ` — used by ${otherDeviceName(usedBy, device.id, nodes)}` : ''}
+            </option>
+          );
+        })}
+      </select>
+    </div>
+  );
+}
+
 export function PropertiesPanel({
   nodes,
+  edges,
   selectedNodes,
   selectedEdges,
   onBeginEdit,
@@ -139,6 +236,13 @@ export function PropertiesPanel({
   const areaNode = singleNode && singleNode.data.kind === 'area' ? singleNode : null;
   const areaData = areaNode && areaNode.data.kind === 'area' ? areaNode.data : null;
   const areaDevices = areaNode ? devicesInArea(areaNode, nodes) : [];
+  const deviceData = singleNode && singleNode.data.kind === 'device' ? singleNode.data : null;
+  const connected = deviceData && singleNode ? connectedDevices(singleNode.id, nodes, edges) : [];
+  const usedPortCount = deviceData && singleNode ? usedPortsOnDevice(singleNode.id, edges).size : 0;
+  const minPorts =
+    deviceData && singleNode ? Math.max(MIN_DEVICE_PORTS, highestUsedPort(singleNode.id, edges)) : MIN_DEVICE_PORTS;
+  const edgeSource = singleEdge ? nodes.find((node) => node.id === singleEdge.source) : undefined;
+  const edgeTarget = singleEdge ? nodes.find((node) => node.id === singleEdge.target) : undefined;
   const total = selectedNodes.length + selectedEdges.length;
   const empty = total === 0;
 
@@ -249,6 +353,56 @@ export function PropertiesPanel({
                 onBlur={onEndEdit}
                 onChange={(event) => onLiveNodePatch({ notes: event.target.value })}
               />
+            </div>
+            {devicePortCount(singleNode.data) === 0 ? (
+              <div className="field">
+                <label htmlFor="prop-ports">Ports</label>
+                <input id="prop-ports" type="text" value="Non-Ethernet" disabled readOnly />
+              </div>
+            ) : (
+              <>
+                <NumberField
+                  id="prop-ports"
+                  label="Ports (eth)"
+                  value={singleNode.data.portCount}
+                  min={minPorts}
+                  max={MAX_DEVICE_PORTS}
+                  step={1}
+                  onBegin={onBeginEdit}
+                  onCommit={(portCount) => onLiveNodePatch({ portCount })}
+                  onEnd={onEndEdit}
+                />
+                <p className="field-hint">
+                  eth1–eth{singleNode.data.portCount} available
+                  {usedPortCount > 0 ? `, ${usedPortCount} in use` : ''}.
+                  {minPorts > 1 ? ` Cannot go below ${minPorts} while eth${minPorts} is used.` : ''}
+                </p>
+              </>
+            )}
+            <div className="field">
+              <span className="field-label">Connected devices ({connected.length})</span>
+              {connected.length === 0 ? (
+                <p className="field-hint">No cables connected to this device yet.</p>
+              ) : (
+                <ul className="area-device-list" aria-label="Connected devices">
+                  {connected.map((node) => {
+                    const data = node.data as DeviceData;
+                    const typeLabel = DEVICE_META[data.deviceType].label;
+                    const ip = data.ip.trim();
+                    return (
+                      <li key={node.id} className="area-device-row">
+                        <DeviceGlyph type={data.deviceType} size={24} className="area-device-icon" />
+                        <span className="area-device-name">{deviceDisplayName(data)}</span>
+                        <span className="area-device-type">
+                          {typeLabel}
+                          {ip ? ` · ${ip}` : ''}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              <p className="field-hint">Other devices connected to this one, ordered by number then letter.</p>
             </div>
           </>
         )}
@@ -525,40 +679,34 @@ export function PropertiesPanel({
               />
             </div>
             <div className="field-row">
-              <div className="field">
-                <label htmlFor="prop-source-port">Source port</label>
-                <input
-                  id="prop-source-port"
-                  type="text"
-                  className="mono-input"
-                  value={singleEdge.data.sourcePort}
-                  maxLength={48}
-                  placeholder="e.g. Gi0/1"
-                  autoComplete="off"
-                  spellCheck={false}
-                  onFocus={onBeginEdit}
-                  onBlur={onEndEdit}
-                  onChange={(event) => onLiveEdgePatch({ sourcePort: event.target.value })}
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="prop-target-port">Target port</label>
-                <input
-                  id="prop-target-port"
-                  type="text"
-                  className="mono-input"
-                  value={singleEdge.data.targetPort}
-                  maxLength={48}
-                  placeholder="e.g. Gi0/2"
-                  autoComplete="off"
-                  spellCheck={false}
-                  onFocus={onBeginEdit}
-                  onBlur={onEndEdit}
-                  onChange={(event) => onLiveEdgePatch({ targetPort: event.target.value })}
-                />
-              </div>
+              <PortSelect
+                id="prop-source-port"
+                label="Source port"
+                field="sourcePort"
+                device={edgeSource}
+                edge={singleEdge}
+                nodes={nodes}
+                edges={edges}
+                onBegin={onBeginEdit}
+                onEnd={onEndEdit}
+                onPatch={(sourcePort) => onLiveEdgePatch({ sourcePort })}
+              />
+              <PortSelect
+                id="prop-target-port"
+                label="Target port"
+                field="targetPort"
+                device={edgeTarget}
+                edge={singleEdge}
+                nodes={nodes}
+                edges={edges}
+                onBegin={onBeginEdit}
+                onEnd={onEndEdit}
+                onPatch={(targetPort) => onLiveEdgePatch({ targetPort })}
+              />
             </div>
-            <p className="field-hint">Port labels sit at both ends; the cable label sits in the middle.</p>
+            <p className="field-hint">
+              Port labels sit at both ends; the cable label sits in the middle. Drag any label on the canvas to move it.
+            </p>
           </>
         )}
 

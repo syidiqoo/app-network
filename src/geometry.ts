@@ -27,12 +27,20 @@ export function handlePoint(position: XYPosition, size: Size, handle: HandleId):
   switch (handle) {
     case 'top':
       return { x: midX, y: position.y - HANDLE_REACH };
+    case 'top-right':
+      return { x: position.x + size.width + HANDLE_REACH, y: position.y };
     case 'right':
       return { x: position.x + size.width + HANDLE_REACH, y: midY };
+    case 'bottom-right':
+      return { x: position.x + size.width + HANDLE_REACH, y: position.y + size.height };
     case 'bottom':
       return { x: midX, y: position.y + size.height + HANDLE_REACH };
+    case 'bottom-left':
+      return { x: position.x - HANDLE_REACH, y: position.y + size.height };
     case 'left':
       return { x: position.x - HANDLE_REACH, y: midY };
+    case 'top-left':
+      return { x: position.x - HANDLE_REACH, y: position.y };
   }
 }
 
@@ -75,7 +83,16 @@ function samePoint(a: XYPosition, b: XYPosition): boolean {
   return Math.abs(a.x - b.x) < EPS && Math.abs(a.y - b.y) < EPS;
 }
 
-function sideVector(side: HandleId): XYPosition {
+type CardinalSide = 'top' | 'right' | 'bottom' | 'left';
+
+const CORNER_SIDES: Partial<Record<HandleId, [CardinalSide, CardinalSide]>> = {
+  'top-right': ['top', 'right'],
+  'bottom-right': ['bottom', 'right'],
+  'bottom-left': ['bottom', 'left'],
+  'top-left': ['top', 'left'],
+};
+
+function sideVector(side: CardinalSide): XYPosition {
   switch (side) {
     case 'top':
       return { x: 0, y: -1 };
@@ -86,6 +103,19 @@ function sideVector(side: HandleId): XYPosition {
     case 'left':
       return { x: -1, y: 0 };
   }
+}
+
+// Corner handles have no cardinal direction of their own; pick the adjacent side facing the far end.
+function resolveSide(side: HandleId, from: XYPosition, to: XYPosition): CardinalSide {
+  const pair = CORNER_SIDES[side];
+  if (!pair) return side as CardinalSide;
+  const vx = to.x - from.x;
+  const vy = to.y - from.y;
+  const score = (candidate: CardinalSide) => {
+    const vector = sideVector(candidate);
+    return vector.x * vx + vector.y * vy;
+  };
+  return score(pair[0]) >= score(pair[1]) ? pair[0] : pair[1];
 }
 
 // Signed grid directions: 0 = east, 1 = south, 2 = west, 3 = north.
@@ -374,8 +404,8 @@ function defaultSide(from: XYPosition, to: XYPosition, source: boolean): HandleI
   return dy >= 0 ? 'top' : 'bottom';
 }
 
-function stubLength(source: XYPosition, sourceSide: HandleId, target: XYPosition, targetSide: HandleId): number {
-  const facing: Record<HandleId, HandleId> = { top: 'bottom', right: 'left', bottom: 'top', left: 'right' };
+function stubLength(source: XYPosition, sourceSide: CardinalSide, target: XYPosition, targetSide: CardinalSide): number {
+  const facing: Record<CardinalSide, CardinalSide> = { top: 'bottom', right: 'left', bottom: 'top', left: 'right' };
   if (facing[sourceSide] === targetSide) {
     const horizontal = sourceSide === 'left' || sourceSide === 'right';
     const pointsAtEachOther = horizontal
@@ -406,9 +436,11 @@ export function routeOrthogonal(
   sourceBox?: Rect,
   targetBox?: Rect,
 ): XYPosition[] {
-  const out = sideVector(sourceSide);
-  const into = sideVector(targetSide);
-  const stub = stubLength(source, sourceSide, target, targetSide);
+  const sourceCard = resolveSide(sourceSide, source, target);
+  const targetCard = resolveSide(targetSide, target, source);
+  const out = sideVector(sourceCard);
+  const into = sideVector(targetCard);
+  const stub = stubLength(source, sourceCard, target, targetCard);
   const sourceStub = { x: source.x + out.x * stub, y: source.y + out.y * stub };
   const targetStub = { x: target.x + into.x * stub, y: target.y + into.y * stub };
   const obstacles: Rect[] = [];
@@ -503,6 +535,28 @@ function polylinePath(points: XYPosition[], corners: CornerStyle): string {
   }
   const last = points[points.length - 1];
   return `${d} L ${fmt(last.x)} ${fmt(last.y)}`;
+}
+
+export function nearestPointOnPolyline(points: XYPosition[], target: XYPosition): XYPosition {
+  if (points.length === 0) return { ...target };
+  if (points.length === 1) return { ...points[0] };
+  let best = { ...points[0] };
+  let bestDistance = Infinity;
+  for (let i = 1; i < points.length; i += 1) {
+    const a = points[i - 1];
+    const b = points[i];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const lengthSq = dx * dx + dy * dy;
+    const t = lengthSq > 0 ? Math.max(0, Math.min(1, ((target.x - a.x) * dx + (target.y - a.y) * dy) / lengthSq)) : 0;
+    const point = { x: a.x + dx * t, y: a.y + dy * t };
+    const distance = (target.x - point.x) ** 2 + (target.y - point.y) ** 2;
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = point;
+    }
+  }
+  return best;
 }
 
 function pointAtFraction(points: XYPosition[], fraction: number): XYPosition {
